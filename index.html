@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mascota Virtual</title>
+  <title>Mascota Ojos Express</title>
   <style>
     body {
       margin: 0; background: #0f172a; color: #fff;
@@ -12,20 +12,20 @@
       font-family: system-ui, sans-serif;
     }
     canvas {
-      border-radius: 20px; border: 2px solid #334155;
-      background: #000; box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-      width: 90vw; max-width: 400px; height: auto;
+      border-radius: 30px; border: 4px solid #334155;
+      background: #000; box-shadow: 0 15px 40px rgba(0,0,0,0.6);
+      width: 90vw; max-width: 450px; height: auto;
     }
-    p { margin-top: 15px; color: #94a3b8; font-size: 0.9rem; }
+    p { margin-top: 15px; color: #94a3b8; font-size: 0.95rem; }
   </style>
 </head>
 <body>
 
-  <canvas id="canvas-mascota" width="400" height="300"></canvas>
-  <p>Moviendo la cámara para rastrear movimiento...</p>
+  <canvas id="canvas-ojos" width="450" height="300"></canvas>
+  <p>Sincronizando seguimiento ocular...</p>
 
   <script>
-    const canvas = document.getElementById("canvas-mascota");
+    const canvas = document.getElementById("canvas-ojos");
     const ctx = canvas.getContext("2d");
     let video = null;
     let tempCanvas = document.createElement("canvas");
@@ -70,9 +70,9 @@
         for (let i = 0; i < data.length; i += 4) {
           const r = data[i], g = data[i+1], b = data[i+2];
           const pr = prevData[i], pg = prevData[i+1], pb = prevData[i+2];
-          const diff = Math.abs(r-pr) + Math.abs(g-pg) + Math.abs(b-pb);
+          const diff = Math.abs(r - pr) + Math.abs(g - pg) + Math.abs(b - pb);
 
-          if (diff > 50) {
+          if (diff > 45) {
             const idx = i / 4;
             const x = idx % tempCanvas.width;
             const y = Math.floor(idx / tempCanvas.width);
@@ -85,51 +85,62 @@
 
       prevData = new Uint8ClampedArray(data);
 
-      if (count > 200) {
+      if (count > 150) {
         const centerX = sumX / count;
         const centerY = sumY / count;
-        targetX = ((centerX / tempCanvas.width) - 0.5) * 60;
-        targetY = ((centerY / tempCanvas.height) - 0.5) * 60;
+        // Ampliamos el rango de movimiento a +/- 45 px para que sea muy notable
+        targetX = Math.round(((centerX / tempCanvas.width) - 0.5) * 90);
+        targetY = Math.round(((centerY / tempCanvas.height) - 0.5) * 90);
       } else {
         targetX = 0;
         targetY = 0;
       }
 
-      currentX += (targetX - currentX) * 0.1;
-      currentY += (targetY - currentY) * 0.1;
+      currentX += (targetX - currentX) * 0.15;
+      currentY += (targetY - currentY) * 0.15;
 
-      dibujarMascota(currentX, currentY);
+      dibujarOjos(currentX, currentY);
 
       requestAnimationFrame(bucle);
     }
 
-    function dibujarMascota(offsetX, offsetY) {
+    function dibujarOjos(offsetX, offsetY) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       ctx.fillStyle = "#1e293b";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      const centroIzquierdoX = canvas.width / 2 - 80;
-      const centroDerechoX = canvas.width / 2 + 80;
-      const centroY = canvas.height / 2 - 20;
+      const centroIzquierdoX = canvas.width / 2 - 95;
+      const centroDerechoX = canvas.width / 2 + 95;
+      const centroY = canvas.height / 2 - 10;
 
+      // Esclerótica (blanco del ojo grande)
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.arc(centroIzquierdoX, centroY, 50, 0, Math.PI * 2);
-      ctx.arc(centroDerechoX, centroY, 50, 0, Math.PI * 2);
+      ctx.arc(centroIzquierdoX, centroY, 60, 0, Math.PI * 2);
+      ctx.arc(centroDerechoX, centroY, 60, 0, Math.PI * 2);
       ctx.fill();
 
+      // Iris / Pupila muy marcada
       ctx.fillStyle = "#0f172a";
       ctx.beginPath();
-      ctx.arc(centroIzquierdoX + offsetX, centroY + offsetY, 18, 0, Math.PI * 2);
-      ctx.arc(centroDerechoX + offsetX, centroY + offsetY, 18, 0, Math.PI * 2);
+      ctx.arc(centroIzquierdoX + offsetX, centroY + offsetY, 25, 0, Math.PI * 2);
+      ctx.arc(centroDerechoX + offsetX, centroY + offsetY, 25, 0, Math.PI * 2);
       ctx.fill();
 
+      // Brillo en el ojo para darle vida
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(centroIzquierdoX + offsetX - 8, centroY + offsetY - 8, 7, 0, Math.PI * 2);
+      ctx.arc(centroDerechoX + offsetX - 8, centroY + offsetY - 8, 7, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Sonrisa expresiva
       ctx.strokeStyle = "#94a3b8";
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 7;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.arc(canvas.width / 2, centroY + 60, 40, 0.2, Math.PI - 0.2);
+      ctx.arc(canvas.width / 2, centroY + 65, 50, 0.2, Math.PI - 0.2);
       ctx.stroke();
     }
 
