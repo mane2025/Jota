@@ -3,114 +3,137 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0f172a" />
-  <link rel="manifest" href="manifest.json" />
-  <title>Panel Rápido</title>
+  <title>Mascota Virtual</title>
   <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: #0f172a; color: #f8fafc; padding: 20px; }
-    .app { max-width: 520px; margin: 0 auto; }
-    h1 { font-size: 1.4rem; margin: 0 0 6px; }
-    p.sub { color: #94a3b8; font-size: 0.9rem; margin: 0 0 18px; }
-    .row { display: flex; gap: 8px; margin-bottom: 16px; }
-    input {
-      flex: 1; padding: 12px 14px; border-radius: 10px;
-      border: 1px solid #334155; background: #1e293b; color: #fff; font-size: 1rem;
+    body {
+      margin: 0; background: #0f172a; color: #fff;
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; height: 100vh; overflow: hidden;
+      font-family: system-ui, sans-serif;
     }
-    button {
-      padding: 12px 16px; border: none; border-radius: 10px;
-      background: #2563eb; color: #fff; font-weight: 600; cursor: pointer;
+    canvas {
+      border-radius: 20px; border: 2px solid #334155;
+      background: #000; box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      width: 90vw; max-width: 400px; height: auto;
     }
-    button.del { background: #dc2626; padding: 6px 10px; font-size: 0.85rem; }
-    ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-    li {
-      background: #1e293b; border: 1px solid #334155; border-radius: 10px;
-      padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
-    }
-    .badge {
-      display: inline-block; font-size: 0.75rem; padding: 3px 8px;
-      border-radius: 999px; background: #1e3a8a; color: #93c5fd; margin-bottom: 14px;
-    }
+    p { margin-top: 15px; color: #94a3b8; font-size: 0.9rem; }
   </style>
 </head>
 <body>
-  <div class="app">
-    <span class="badge" id="estado-red">Verificando conexión...</span>
-    <h1>Panel Rápido, Señor</h1>
-    <p class="sub">Notas y pendientes guardados en su equipo.</p>
 
-    <div class="row">
-      <input id="nota-input" type="text" placeholder="Escriba una nota o pendiente..." />
-      <button onclick="agregarNota()">Guardar</button>
-    </div>
-
-    <ul id="lista-notas"></ul>
-  </div>
+  <canvas id="canvas-mascota" width="400" height="300"></canvas>
+  <p>Moviendo la cámara para rastrear movimiento...</p>
 
   <script>
-    const STORAGE_KEY = "notas_panel_rapido_v1";
+    const canvas = document.getElementById("canvas-mascota");
+    const ctx = canvas.getContext("2d");
+    let video = null;
+    let tempCanvas = document.createElement("canvas");
+    tempCanvas.width = 160;
+    tempCanvas.height = 120;
+    let tempCtx = tempCanvas.getContext("2d");
+    let prevData = null;
 
-    function actualizarEstadoRed() {
-      const el = document.getElementById("estado-red");
-      if (navigator.onLine) {
-        el.textContent = "En línea";
-        el.style.background = "#14532d";
-        el.style.color = "#86efac";
-      } else {
-        el.textContent = "Modo sin conexión";
-        el.style.background = "#78350f";
-        el.style.color = "#fde68a";
+    let targetX = 0;
+    let targetY = 0;
+    let currentX = 0;
+    let currentY = 0;
+
+    async function iniciarCamara() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" }
+        });
+        video = document.createElement("video");
+        video.srcObject = stream;
+        video.play();
+        video.onloadedmetadata = () => {
+          requestAnimationFrame(bucle);
+        };
+      } catch (err) {
+        console.error("No se pudo acceder a la cámara", err);
       }
     }
 
-    function obtenerNotas() {
-      return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    function bucle() {
+      if (!video) return;
+
+      tempCtx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+      const frame = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height);
+      const data = frame.data;
+
+      let sumX = 0;
+      let sumY = 0;
+      let count = 0;
+
+      if (prevData) {
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i], g = data[i+1], b = data[i+2];
+          const pr = prevData[i], pg = prevData[i+1], pb = prevData[i+2];
+          const diff = Math.abs(r-pr) + Math.abs(g-pg) + Math.abs(b-pb);
+
+          if (diff > 50) {
+            const idx = i / 4;
+            const x = idx % tempCanvas.width;
+            const y = Math.floor(idx / tempCanvas.width);
+            sumX += x;
+            sumY += y;
+            count++;
+          }
+        }
+      }
+
+      prevData = new Uint8ClampedArray(data);
+
+      if (count > 200) {
+        const centerX = sumX / count;
+        const centerY = sumY / count;
+        targetX = ((centerX / tempCanvas.width) - 0.5) * 60;
+        targetY = ((centerY / tempCanvas.height) - 0.5) * 60;
+      } else {
+        targetX = 0;
+        targetY = 0;
+      }
+
+      currentX += (targetX - currentX) * 0.1;
+      currentY += (targetY - currentY) * 0.1;
+
+      dibujarMascota(currentX, currentY);
+
+      requestAnimationFrame(bucle);
     }
 
-    function guardarNotas(notas) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(notas));
-      renderizar();
+    function dibujarMascota(offsetX, offsetY) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const centroIzquierdoX = canvas.width / 2 - 80;
+      const centroDerechoX = canvas.width / 2 + 80;
+      const centroY = canvas.height / 2 - 20;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(centroIzquierdoX, centroY, 50, 0, Math.PI * 2);
+      ctx.arc(centroDerechoX, centroY, 50, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.arc(centroIzquierdoX + offsetX, centroY + offsetY, 18, 0, Math.PI * 2);
+      ctx.arc(centroDerechoX + offsetX, centroY + offsetY, 18, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(canvas.width / 2, centroY + 60, 40, 0.2, Math.PI - 0.2);
+      ctx.stroke();
     }
 
-    function agregarNota() {
-      const input = document.getElementById("nota-input");
-      const texto = input.value.trim();
-      if (!texto) return;
-      const notas = obtenerNotas();
-      notas.unshift({ id: Date.now(), texto });
-      input.value = "";
-      guardarNotas(notas);
-    }
-
-    function borrarNota(id) {
-      const notas = obtenerNotas().filter((n) => n.id !== id);
-      guardarNotas(notas);
-    }
-
-    function renderizar() {
-      const ul = document.getElementById("lista-notas");
-      const notas = obtenerNotas();
-      ul.innerHTML = notas.length
-        ? notas.map((n) => `<li><span>${escapeHtml(n.texto)}</span><button class="del" onclick="borrarNota(${n.id})">Borrar</button></li>`).join("")
-        : `<li><span style="color:#94a3b8;">Sin notas guardadas aún.</span></li>`;
-    }
-
-    function escapeHtml(str) {
-      return str.replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
-    }
-
-    window.addEventListener("online", actualizarEstadoRed);
-    window.addEventListener("offline", actualizarEstadoRed);
-    document.getElementById("nota-input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") agregarNota();
-    });
-
-    actualizarEstadoRed();
-    renderizar();
-
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./sw.js");
-    }
+    iniciarCamara();
   </script>
 </body>
 </html>
