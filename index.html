@@ -3,148 +3,192 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mascota Ojos Express</title>
+  <title>Mascota Ojos Rectangulares AI</title>
   <style>
     body {
-      margin: 0; background: #0f172a; color: #fff;
+      margin: 0; background: #0b0f19; color: #fff;
       display: flex; flex-direction: column; align-items: center;
       justify-content: center; height: 100vh; overflow: hidden;
       font-family: system-ui, sans-serif;
     }
-    canvas {
-      border-radius: 30px; border: 4px solid #334155;
-      background: #000; box-shadow: 0 15px 40px rgba(0,0,0,0.6);
-      width: 90vw; max-width: 450px; height: auto;
+    #contenedor-mascota {
+      position: relative;
+      background: #1e293b;
+      border-radius: 40px;
+      border: 6px solid #475569;
+      padding: 40px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.7);
     }
-    p { margin-top: 15px; color: #94a3b8; font-size: 0.95rem; }
+    canvas {
+      display: block;
+      width: 400px;
+      height: 250px;
+    }
+    #estado {
+      position: absolute; bottom: 10px; font-size: 0.85rem;
+      color: #94a3b8; text-align: center; width: 100%;
+    }
+    video { display: none; } /* Oculto, solo procesa */
   </style>
+  <!-- MediaPipe Tasks Vision -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/vision_bundle.js" crossorigin="anonymous"></script>
 </head>
 <body>
 
-  <canvas id="canvas-ojos" width="450" height="300"></canvas>
-  <p>Sincronizando seguimiento ocular...</p>
+  <video id="video-cam" autoplay playsinline></video>
 
-  <script>
-    const canvas = document.getElementById("canvas-ojos");
+  <div id="contenedor-mascota">
+    <canvas id="lienzo" width="400" height="250"></canvas>
+    <div id="estado">Iniciando modelo ocular...</div>
+  </div>
+
+  <script type="module">
+    import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/+esm";
+
+    const video = document.getElementById("video-cam");
+    const canvas = document.getElementById("lienzo");
     const ctx = canvas.getContext("2d");
-    let video = null;
-    let tempCanvas = document.createElement("canvas");
-    tempCanvas.width = 160;
-    tempCanvas.height = 120;
-    let tempCtx = tempCanvas.getContext("2d");
-    let prevData = null;
+    const estado = document.getElementById("estado");
 
-    let targetX = 0;
-    let targetY = 0;
-    let currentX = 0;
-    let currentY = 0;
+    let faceLandmarker = null;
+    let lastVideoTime = -1;
 
+    // Coavices de pupilas en MediaPipe
+    const IRIS_LEFT = 468;
+    const IRIS_RIGHT = 473;
+
+    // Suavizado (Lerp)
+    let eyeOffsetX = 0;
+    let eyeOffsetY = 0;
+
+    // 1. Inicializar MediaPipe
+    async function inicializarIA() {
+      const vision = await FilesetResolver.forVisionTasksAtPath(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/wasm"
+      );
+
+      faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
+          delegate: "GPU"
+        },
+        outputFaceBlendshapes: false,
+        runningMode: "VIDEO",
+        numFaces: 1
+      });
+
+      estado.textContent = "Cámara lista. Mirando tus ojos...";
+      iniciarCamara();
+    }
+
+    // 2. Iniciar Webcam
     async function iniciarCamara() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user" }
+          video: { facingMode: "user", width: 640, height: 480 },
+          audio: false
         });
-        video = document.createElement("video");
         video.srcObject = stream;
-        video.play();
-        video.onloadedmetadata = () => {
-          requestAnimationFrame(bucle);
-        };
+        video.addEventListener("loadeddata", bucleIA);
       } catch (err) {
-        console.error("No se pudo acceder a la cámara", err);
+        estado.textContent = "Error: Acceso a cámara denegado.";
+        console.error(err);
       }
     }
 
-    function bucle() {
-      if (!video) return;
+    // 3. Bucle de Detección e IA
+    async function bucleIA() {
+      if (video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
 
-      tempCtx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
-      const frame = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height);
-      const data = frame.data;
+        if (faceLandmarker) {
+          const resultados = faceLandmarker.detectForVideo(video, performance.now());
 
-      let sumX = 0;
-      let sumY = 0;
-      let count = 0;
+          if (resultados.faceLandmarks && resultados.faceLandmarks.length > 0) {
+            const landmarks = resultados.faceLandmarks[0];
+            
+            // Extraer posición normalizada de ambos iris (0 a 1)
+            const izq = landmarks[IRIS_LEFT];
+            const der = landmarks[IRIS_RIGHT];
 
-      if (prevData) {
-        for (let i = 0; i < data.length; i += 4) {
-          const r = data[i], g = data[i+1], b = data[i+2];
-          const pr = prevData[i], pg = prevData[i+1], pb = prevData[i+2];
-          const diff = Math.abs(r - pr) + Math.abs(g - pg) + Math.abs(b - pb);
+            // Promediar para obtener el centro de tu mirada
+            const miradaX = (izq.x + der.x) / 2;
+            const miradaY = (izq.y + der.y) / 2;
 
-          if (diff > 45) {
-            const idx = i / 4;
-            const x = idx % tempCanvas.width;
-            const y = Math.floor(idx / tempCanvas.width);
-            sumX += x;
-            sumY += y;
-            count++;
+            // Convertir de [0,1] a desfase [-25px, 25px] para los ojos virtuales
+            const targetX = (miradaX - 0.5) * 50;
+            const targetY = (miradaY - 0.5) * 50;
+
+            // Aplicar suavizado para movimiento orgánico
+            eyeOffsetX += (targetX - eyeOffsetX) * 0.15;
+            eyeOffsetY += (targetY - eyeOffsetY) * 0.15;
+
+            estado.textContent = "Siguiendo tu vista";
+          } else {
+            estado.textContent = "Ojos no detectados";
           }
         }
       }
 
-      prevData = new Uint8ClampedArray(data);
-
-      if (count > 150) {
-        const centerX = sumX / count;
-        const centerY = sumY / count;
-        // Ampliamos el rango de movimiento a +/- 45 px para que sea muy notable
-        targetX = Math.round(((centerX / tempCanvas.width) - 0.5) * 90);
-        targetY = Math.round(((centerY / tempCanvas.height) - 0.5) * 90);
-      } else {
-        targetX = 0;
-        targetY = 0;
-      }
-
-      currentX += (targetX - currentX) * 0.15;
-      currentY += (targetY - currentY) * 0.15;
-
-      dibujarOjos(currentX, currentY);
-
-      requestAnimationFrame(bucle);
+      dibujarOjos();
+      requestAnimationFrame(bucleIA);
     }
 
-    function dibujarOjos(offsetX, offsetY) {
+    // 4. Renderizado: Ojos Rectangulares Estilo Cartoon
+    function dibujarOjos() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      ctx.fillStyle = "#1e293b";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // Parámetros oculares
+      const anchoOjo = 100;
+      const altoOjo = 60;
+      const radioEsquina = 18; // Redondez del rectángulo
+      const centroY = canvas.height / 2;
+      const centroXIzq = canvas.width / 2 - 110;
+      const centroXDer = canvas.width / 2 + 110;
 
-      const centroIzquierdoX = canvas.width / 2 - 95;
-      const centroDerechoX = canvas.width / 2 + 95;
-      const centroY = canvas.height / 2 - 10;
+      // --- OJO IZQUIERDO ---
+      dibujarOjoRectangular(centroXIzq, centroY, anchoOjo, altoOjo, radioEsquina, eyeOffsetX, eyeOffsetY);
 
-      // Esclerótica (blanco del ojo grande)
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(centroIzquierdoX, centroY, 60, 0, Math.PI * 2);
-      ctx.arc(centroDerechoX, centroY, 60, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Iris / Pupila muy marcada
-      ctx.fillStyle = "#0f172a";
-      ctx.beginPath();
-      ctx.arc(centroIzquierdoX + offsetX, centroY + offsetY, 25, 0, Math.PI * 2);
-      ctx.arc(centroDerechoX + offsetX, centroY + offsetY, 25, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Brillo en el ojo para darle vida
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(centroIzquierdoX + offsetX - 8, centroY + offsetY - 8, 7, 0, Math.PI * 2);
-      ctx.arc(centroDerechoX + offsetX - 8, centroY + offsetY - 8, 7, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Sonrisa expresiva
-      ctx.strokeStyle = "#94a3b8";
-      ctx.lineWidth = 7;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.arc(canvas.width / 2, centroY + 65, 50, 0.2, Math.PI - 0.2);
-      ctx.stroke();
+      // --- OJO DERECHO ---
+      dibujarOjoRectangular(centroXDer, centroY, anchoOjo, altoOjo, radioEsquina, eyeOffsetX, eyeOffsetY);
     }
 
-    iniciarCamara();
+    function dibujarOjoRectangular(cx, cy, ancho, alto, radio, offsetX, offsetY) {
+      const x = cx - ancho / 2;
+      const y = cy - alto / 2;
+
+      // 1. Fondo blanco del ojo
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.roundRect(x, y, ancho, alto, radio);
+      ctx.fill();
+
+      // Contorno oscuro
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      // 2. Pupila Rectangular / Cuadrada que se mueve
+      const tamañoPupila = 28;
+      // Limitar el movimiento dentro de los bordes del ojo
+      const limiteX = (ancho - tamañoPupila) / 2 - 8;
+      const limiteY = (alto - tamañoPupila) / 2 - 8;
+
+      const pupilaX = cx + Math.max(-limiteX, Math.min(limiteX, offsetX * 0.8)) - (tamañoPupila / 2);
+      const pupilaY = cy + Math.max(-limiteY, Math.min(limiteY, offsetY * 0.8)) - (tamañoPupila / 2);
+
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.roundRect(pupilaX, pupilaY, tamañoPupila, tamañoPupila, 6);
+      ctx.fill();
+
+      // Brillo en la pupila
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(pupilaX + 6, pupilaY + 6, 6, 6);
+    }
+
+    // Arrancar proceso
+    inicializarIA();
   </script>
 </body>
 </html>
