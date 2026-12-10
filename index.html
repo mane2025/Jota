@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Panel Rápido</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; padding: 20px; }
+    .app { max-width: 520px; margin: 0 auto; }
+    h1 { font-size: 1.4rem; margin: 0 0 6px; }
+    p.sub { color: #94a3b8; font-size: 0.9rem; margin: 0 0 18px; }
+    .row { display: flex; gap: 8px; margin-bottom: 16px; }
+    input {
+      flex: 1; padding: 12px 14px; border-radius: 10px;
+      border: 1px solid #334155; background: #1e293b; color: #fff; font-size: 1rem;
+    }
+    button {
+      padding: 12px 16px; border: none; border-radius: 10px;
+      background: #2563eb; color: #fff; font-weight: 600; cursor: pointer;
+    }
+    button.del { background: #dc2626; padding: 6px 10px; font-size: 0.85rem; }
+    ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+    li {
+      background: #1e293b; border: 1px solid #334155; border-radius: 10px;
+      padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .badge {
+      display: inline-block; font-size: 0.75rem; padding: 3px 8px;
+      border-radius: 999px; background: #1e3a8a; color: #93c5fd; margin-bottom: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <span class="badge" id="estado-red">Verificando conexión...</span>
+    <h1>Panel Rápido, Señor</h1>
+    <p class="sub">Notas y pendientes guardados en su equipo.</p>
+
+    <div class="row">
+      <input id="nota-input" type="text" placeholder="Escriba una nota o pendiente..." />
+      <button onclick="agregarNota()">Guardar</button>
+    </div>
+
+    <ul id="lista-notas"></ul>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "notas_panel_rapido_v1";
+
+    function actualizarEstadoRed() {
+      const el = document.getElementById("estado-red");
+      if (navigator.onLine) {
+        el.textContent = "En línea";
+        el.style.background = "#14532d";
+        el.style.color = "#86efac";
+      } else {
+        el.textContent = "Modo sin conexión";
+        el.style.background = "#78350f";
+        el.style.color = "#fde68a";
+      }
+    }
+
+    function obtenerNotas() {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    }
+
+    function guardarNotas(notas) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(notas));
+      renderizar();
+    }
+
+    function agregarNota() {
+      const input = document.getElementById("nota-input");
+      const texto = input.value.trim();
+      if (!texto) return;
+      const notas = obtenerNotas();
+      notas.unshift({ id: Date.now(), texto });
+      input.value = "";
+      guardarNotas(notas);
+    }
+
+    function borrarNota(id) {
+      const notas = obtenerNotas().filter((n) => n.id !== id);
+      guardarNotas(notas);
+    }
+
+    function renderizar() {
+      const ul = document.getElementById("lista-notas");
+      const notas = obtenerNotas();
+      ul.innerHTML = notas.length
+        ? notas.map((n) => `<li><span>${escapeHtml(n.texto)}</span><button class="del" onclick="borrarNota(${n.id})">Borrar</button></li>`).join("")
+        : `<li><span style="color:#94a3b8;">Sin notas guardadas aún.</span></li>`;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    window.addEventListener("online", actualizarEstadoRed);
+    window.addEventListener("offline", actualizarEstadoRed);
+    document.getElementById("nota-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") agregarNota();
+    });
+
+    actualizarEstadoRed();
+    renderizar();
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js");
+    }
+  </script>
+</body>
+</html>
