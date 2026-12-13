@@ -1,4 +1,4 @@
-const CACHE='jota-pet-mobile-v3-inline';
+const CACHE='jota-pet-mobile-v4-cloud-profiles';
 const ASSETS=['./','./index.html','./manifest.json'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE&&(k.startsWith('jota-pet-mobile-')||k==='panel-rapido-v1')).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
